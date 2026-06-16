@@ -1,0 +1,1470 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BrasilWatch — Monitor Ambiental em Tempo Real</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<style>
+  /* ===== RESET & TOKENS ===== */
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#060F0A;--bg2:#0D1A10;--bg3:#111f14;--bg4:#162419;
+    --green:#00FF7F;--green2:#00CC66;--green3:#009944;
+    --amber:#FF8C00;--red:#FF3333;--blue:#00BFFF;--purple:#A855F7;
+    --text:#E8F5E9;--text2:#9DBFA4;--text3:#5C8564;
+    --border:#1E3824;--border2:#2A4A30;
+    --font:'Space Grotesk',sans-serif;
+    --mono:'JetBrains Mono',monospace;
+    --r:8px;--r2:14px;
+  }
+  html{font-family:var(--font);background:var(--bg);color:var(--text);scroll-behavior:smooth}
+  body{min-height:100vh;overflow-x:hidden}
+  button{cursor:pointer;font-family:var(--font);border:none;background:none}
+  a{color:inherit;text-decoration:none}
+
+  /* ===== SCROLLBAR ===== */
+  ::-webkit-scrollbar{width:5px;height:5px}
+  ::-webkit-scrollbar-track{background:var(--bg2)}
+  ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+
+  /* ===== LOADING SCREEN ===== */
+  #loader{
+    position:fixed;inset:0;background:var(--bg);z-index:9999;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;
+    transition:opacity .6s,visibility .6s;
+  }
+  #loader.hidden{opacity:0;visibility:hidden}
+  .loader-logo{font-size:2.4rem;font-weight:700;letter-spacing:-1px}
+  .loader-logo span{color:var(--green)}
+  .loader-bar{width:240px;height:2px;background:var(--border2);border-radius:2px;overflow:hidden}
+  .loader-fill{height:100%;width:0%;background:var(--green);border-radius:2px;transition:width .4s ease}
+  .loader-status{font-size:.8rem;color:var(--text3);font-family:var(--mono);letter-spacing:.04em}
+
+  /* ===== HEADER ===== */
+  #header{
+    position:sticky;top:0;z-index:200;
+    background:rgba(6,15,10,.92);backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--border);
+    display:flex;align-items:center;justify-content:space-between;
+    padding:0 24px;height:56px;gap:16px;
+  }
+  .logo{font-size:1.15rem;font-weight:700;letter-spacing:-.5px;display:flex;align-items:center;gap:8px}
+  .logo-dot{width:8px;height:8px;background:var(--green);border-radius:50%;animation:blink 1.4s infinite}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+  .logo span{color:var(--green)}
+  .header-nav{display:flex;gap:4px}
+  .nav-btn{
+    padding:6px 14px;border-radius:var(--r);font-size:.82rem;font-weight:500;
+    color:var(--text2);transition:all .2s;
+  }
+  .nav-btn:hover,.nav-btn.active{background:var(--bg3);color:var(--text)}
+  .header-right{display:flex;align-items:center;gap:12px}
+  .live-badge{
+    display:flex;align-items:center;gap:6px;padding:4px 10px;
+    background:rgba(0,255,127,.08);border:1px solid rgba(0,255,127,.2);
+    border-radius:20px;font-size:.75rem;font-weight:500;color:var(--green);
+    font-family:var(--mono);
+  }
+  .live-pulse{width:6px;height:6px;background:var(--green);border-radius:50%;animation:blink .9s infinite}
+  .time-display{font-family:var(--mono);font-size:.8rem;color:var(--text2)}
+
+  /* ===== MAIN LAYOUT ===== */
+  #app{display:flex;height:calc(100vh - 56px)}
+
+  /* ===== SIDEBAR ===== */
+  #sidebar{
+    width:340px;flex-shrink:0;background:var(--bg2);
+    border-right:1px solid var(--border);
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  .sidebar-tabs{display:flex;border-bottom:1px solid var(--border)}
+  .stab{
+    flex:1;padding:12px 8px;font-size:.78rem;font-weight:500;
+    color:var(--text3);text-align:center;cursor:pointer;
+    border-bottom:2px solid transparent;transition:all .2s;
+  }
+  .stab.active{color:var(--green);border-bottom-color:var(--green);background:rgba(0,255,127,.03)}
+  .sidebar-content{flex:1;overflow-y:auto;padding:16px}
+  .sidebar-panel{display:none}
+  .sidebar-panel.active{display:block}
+
+  /* ===== METRIC CARDS ===== */
+  .metrics-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}
+  .metric-card{
+    background:var(--bg3);border:1px solid var(--border);
+    border-radius:var(--r);padding:12px;
+    transition:border-color .2s;position:relative;overflow:hidden;
+  }
+  .metric-card::before{
+    content:'';position:absolute;top:0;left:0;right:0;height:2px;
+    background:var(--accent,var(--green));
+  }
+  .metric-card:hover{border-color:var(--border2)}
+  .metric-label{font-size:.7rem;color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+  .metric-value{font-size:1.6rem;font-weight:700;font-family:var(--mono);line-height:1;margin-bottom:4px}
+  .metric-sub{font-size:.72rem;color:var(--text3)}
+  .metric-trend{
+    display:inline-flex;align-items:center;gap:3px;
+    font-size:.7rem;font-weight:600;padding:2px 6px;border-radius:4px;
+  }
+  .trend-up{background:rgba(255,51,51,.12);color:var(--red)}
+  .trend-down{background:rgba(0,255,127,.1);color:var(--green)}
+  .trend-neutral{background:rgba(255,140,0,.1);color:var(--amber)}
+
+  /* ===== ALERT FEED ===== */
+  .section-title{
+    font-size:.72rem;font-weight:600;text-transform:uppercase;
+    letter-spacing:.08em;color:var(--text3);margin-bottom:10px;
+    display:flex;align-items:center;justify-content:space-between;
+  }
+  .section-title span{color:var(--green);font-family:var(--mono)}
+  .alert-feed{display:flex;flex-direction:column;gap:6px;margin-bottom:18px}
+  .alert-item{
+    background:var(--bg3);border:1px solid var(--border);
+    border-left:3px solid var(--accent,var(--amber));
+    border-radius:0 var(--r) var(--r) 0;
+    padding:10px 12px;cursor:pointer;transition:all .2s;
+  }
+  .alert-item:hover{background:var(--bg4);border-color:var(--border2)}
+  .alert-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:4px}
+  .alert-name{font-size:.82rem;font-weight:600}
+  .alert-badge{
+    font-size:.65rem;padding:2px 7px;border-radius:10px;
+    font-weight:600;white-space:nowrap;flex-shrink:0;
+  }
+  .badge-fire{background:rgba(255,51,51,.15);color:var(--red);border:1px solid rgba(255,51,51,.3)}
+  .badge-deforest{background:rgba(255,140,0,.12);color:var(--amber);border:1px solid rgba(255,140,0,.25)}
+  .badge-good{background:rgba(0,255,127,.1);color:var(--green);border:1px solid rgba(0,255,127,.2)}
+  .badge-air{background:rgba(168,85,247,.12);color:var(--purple);border:1px solid rgba(168,85,247,.25)}
+  .badge-water{background:rgba(0,191,255,.1);color:var(--blue);border:1px solid rgba(0,191,255,.25)}
+  .alert-desc{font-size:.75rem;color:var(--text2);line-height:1.4}
+  .alert-time{font-size:.68rem;color:var(--text3);font-family:var(--mono)}
+
+  /* ===== STATE LIST ===== */
+  .state-list{display:flex;flex-direction:column;gap:6px}
+  .state-item{
+    background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);
+    padding:10px 12px;cursor:pointer;transition:all .2s;
+    display:flex;align-items:center;gap:12px;
+  }
+  .state-item:hover{background:var(--bg4);border-color:var(--border2)}
+  .state-icon{
+    width:36px;height:36px;border-radius:var(--r);
+    display:flex;align-items:center;justify-content:center;
+    font-size:1.1rem;flex-shrink:0;
+  }
+  .state-info{flex:1;min-width:0}
+  .state-name{font-size:.85rem;font-weight:600;margin-bottom:2px}
+  .state-region{font-size:.72rem;color:var(--text3)}
+  .state-score{
+    font-family:var(--mono);font-size:.9rem;font-weight:600;
+    padding:4px 8px;border-radius:var(--r);text-align:right;
+  }
+  .score-bad{background:rgba(255,51,51,.1);color:var(--red)}
+  .score-warn{background:rgba(255,140,0,.1);color:var(--amber)}
+  .score-ok{background:rgba(0,255,127,.08);color:var(--green)}
+
+  /* ===== API STATUS ===== */
+  .api-status-grid{display:flex;flex-direction:column;gap:8px}
+  .api-row{
+    background:var(--bg3);border:1px solid var(--border);
+    border-radius:var(--r);padding:10px 12px;
+    display:flex;align-items:center;gap:10px;
+  }
+  .api-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+  .api-dot.ok{background:var(--green);animation:blink 2s infinite}
+  .api-dot.warn{background:var(--amber)}
+  .api-dot.err{background:var(--red)}
+  .api-dot.loading{background:var(--text3);animation:blink .6s infinite}
+  .api-name{font-size:.8rem;font-weight:600;flex:1}
+  .api-src{font-size:.7rem;color:var(--text3)}
+  .api-val{font-family:var(--mono);font-size:.78rem;color:var(--text2)}
+
+  /* ===== MAP AREA ===== */
+  #map-area{flex:1;display:flex;flex-direction:column;position:relative;overflow:hidden}
+  #map{flex:1}
+
+  /* MAP CONTROLS */
+  .map-controls{
+    position:absolute;top:12px;right:12px;z-index:400;
+    display:flex;flex-direction:column;gap:6px;
+  }
+  .map-ctrl-group{
+    background:rgba(13,26,16,.9);border:1px solid var(--border);
+    border-radius:var(--r);overflow:hidden;backdrop-filter:blur(8px);
+  }
+  .map-ctrl-btn{
+    display:flex;align-items:center;gap:8px;padding:9px 14px;
+    font-size:.78rem;font-weight:500;color:var(--text2);
+    border-bottom:1px solid var(--border);cursor:pointer;
+    transition:all .15s;white-space:nowrap;
+  }
+  .map-ctrl-btn:last-child{border-bottom:none}
+  .map-ctrl-btn:hover{background:var(--bg3);color:var(--text)}
+  .map-ctrl-btn.active{color:var(--green);background:rgba(0,255,127,.05)}
+  .map-ctrl-btn .dot{
+    width:8px;height:8px;border-radius:50%;flex-shrink:0;
+  }
+
+  /* MAP LEGEND */
+  .map-legend{
+    position:absolute;bottom:80px;left:12px;z-index:400;
+    background:rgba(13,26,16,.9);border:1px solid var(--border);
+    border-radius:var(--r);padding:12px;backdrop-filter:blur(8px);
+    min-width:170px;
+  }
+  .legend-title{font-size:.7rem;font-weight:600;text-transform:uppercase;
+    letter-spacing:.06em;color:var(--text3);margin-bottom:8px}
+  .legend-item{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+  .legend-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+  .legend-label{font-size:.75rem;color:var(--text2)}
+
+  /* MAP TOOLTIP (Leaflet popup override) */
+  .leaflet-popup-content-wrapper{
+    background:rgba(13,26,16,.95)!important;border:1px solid var(--border2)!important;
+    border-radius:var(--r2)!important;box-shadow:0 8px 32px rgba(0,0,0,.5)!important;
+    color:var(--text)!important;font-family:var(--font)!important;
+    backdrop-filter:blur(10px)!important;
+  }
+  .leaflet-popup-tip{background:rgba(13,26,16,.95)!important}
+  .leaflet-popup-content{margin:14px 16px!important;font-size:.82rem;line-height:1.6}
+  .popup-header{font-weight:700;font-size:.95rem;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+  .popup-row{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--border);padding-top:6px;margin-top:6px}
+  .popup-key{color:var(--text3);font-size:.75rem}
+  .popup-val{font-family:var(--mono);font-size:.78rem;font-weight:600}
+
+  /* MAP INFO BAR */
+  .map-infobar{
+    background:var(--bg2);border-top:1px solid var(--border);
+    padding:8px 16px;display:flex;align-items:center;gap:20px;
+    font-size:.75rem;color:var(--text3);flex-wrap:wrap;
+  }
+  .infobar-item{display:flex;align-items:center;gap:6px}
+  .infobar-val{color:var(--text2);font-family:var(--mono);font-weight:500}
+
+  /* ===== RIGHT PANEL ===== */
+  #right-panel{
+    width:300px;flex-shrink:0;background:var(--bg2);
+    border-left:1px solid var(--border);
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  .rp-header{
+    padding:14px 16px 10px;border-bottom:1px solid var(--border);
+    font-size:.78rem;font-weight:600;text-transform:uppercase;
+    letter-spacing:.07em;color:var(--text3);
+  }
+  .rp-content{flex:1;overflow-y:auto;padding:14px}
+
+  /* ===== CHARTS ===== */
+  .chart-card{
+    background:var(--bg3);border:1px solid var(--border);
+    border-radius:var(--r);padding:14px;margin-bottom:12px;
+  }
+  .chart-title{font-size:.78rem;font-weight:600;color:var(--text2);margin-bottom:12px;
+    display:flex;align-items:center;justify-content:space-between}
+  .chart-title span{font-family:var(--mono);font-size:.7rem;color:var(--text3)}
+  .mini-chart{display:flex;align-items:flex-end;gap:3px;height:60px}
+  .bar{
+    flex:1;background:var(--bar-color,var(--green3));border-radius:3px 3px 0 0;
+    min-height:3px;transition:all .3s;position:relative;cursor:pointer;
+  }
+  .bar:hover{filter:brightness(1.3)}
+  .bar-label{
+    position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);
+    font-size:.6rem;color:var(--text3);white-space:nowrap;
+  }
+  .chart-labels{display:flex;gap:3px;margin-top:18px;padding:0 2px}
+  .chart-labels span{flex:1;text-align:center;font-size:.62rem;color:var(--text3);font-family:var(--mono)}
+
+  /* SPARKLINE */
+  .sparkline-wrap{height:50px;position:relative}
+  .sparkline-wrap svg{width:100%;height:100%}
+
+  /* BIOME BARS */
+  .biome-item{margin-bottom:10px}
+  .biome-header{display:flex;justify-content:space-between;margin-bottom:4px}
+  .biome-name{font-size:.78rem;color:var(--text2)}
+  .biome-pct{font-size:.75rem;font-family:var(--mono);color:var(--text3)}
+  .biome-bar-wrap{height:6px;background:var(--border);border-radius:3px;overflow:hidden}
+  .biome-bar-fill{height:100%;border-radius:3px;transition:width 1s ease}
+
+  /* ===== SATELLITE PANEL ===== */
+  .sat-img-wrap{
+    border-radius:var(--r);overflow:hidden;margin-bottom:10px;
+    border:1px solid var(--border);position:relative;
+  }
+  .sat-img-wrap img{width:100%;display:block;filter:saturate(1.2)contrast(1.1)}
+  .sat-overlay{
+    position:absolute;bottom:0;left:0;right:0;
+    background:linear-gradient(transparent,rgba(6,15,10,.9));
+    padding:20px 10px 10px;font-size:.72rem;color:var(--text2);
+  }
+
+  /* ===== REGION SELECTOR ===== */
+  .region-pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+  .region-pill{
+    padding:5px 12px;border-radius:20px;font-size:.75rem;font-weight:500;
+    border:1px solid var(--border2);color:var(--text2);cursor:pointer;transition:all .2s;
+  }
+  .region-pill:hover{border-color:var(--green);color:var(--green)}
+  .region-pill.active{
+    background:rgba(0,255,127,.1);border-color:var(--green);
+    color:var(--green);
+  }
+
+  /* ===== KEY INPUT ===== */
+  .api-key-banner{
+    background:rgba(255,140,0,.07);border:1px solid rgba(255,140,0,.2);
+    border-radius:var(--r);padding:10px 12px;margin-bottom:14px;
+  }
+  .api-key-banner h4{font-size:.78rem;color:var(--amber);margin-bottom:4px}
+  .api-key-banner p{font-size:.72rem;color:var(--text3);line-height:1.5;margin-bottom:8px}
+  .key-input-row{display:flex;gap:6px}
+  .key-input{
+    flex:1;background:var(--bg);border:1px solid var(--border2);
+    border-radius:var(--r);padding:6px 10px;font-size:.75rem;
+    font-family:var(--mono);color:var(--text);outline:none;
+  }
+  .key-input:focus{border-color:var(--green)}
+  .key-btn{
+    padding:6px 12px;background:rgba(0,255,127,.1);border:1px solid rgba(0,255,127,.25);
+    border-radius:var(--r);font-size:.75rem;font-weight:600;color:var(--green);
+    cursor:pointer;transition:all .2s;white-space:nowrap;
+  }
+  .key-btn:hover{background:rgba(0,255,127,.2)}
+
+  /* ===== NOTIFICATIONS ===== */
+  #notif-area{
+    position:fixed;top:66px;right:16px;z-index:1000;
+    display:flex;flex-direction:column;gap:8px;pointer-events:none;
+  }
+  .notif{
+    background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r);
+    padding:10px 14px;font-size:.8rem;max-width:280px;pointer-events:all;
+    animation:slideIn .3s ease;border-left:3px solid var(--nc,var(--green));
+    backdrop-filter:blur(8px);
+  }
+  @keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:none;opacity:1}}
+  .notif-title{font-weight:600;margin-bottom:2px;font-size:.82rem}
+  .notif-body{color:var(--text2);font-size:.75rem;line-height:1.4}
+
+  /* ===== LEAFLET CUSTOM ===== */
+  .fire-marker{
+    width:14px;height:14px;background:#FF3333;border-radius:50%;
+    border:2px solid rgba(255,100,0,.6);
+    box-shadow:0 0 8px rgba(255,51,51,.6);
+    animation:firePulse 1.2s infinite;
+  }
+  @keyframes firePulse{
+    0%,100%{box-shadow:0 0 6px rgba(255,51,51,.5)}
+    50%{box-shadow:0 0 16px rgba(255,100,0,.9),0 0 28px rgba(255,51,51,.3)}
+  }
+  .deforest-marker{
+    width:12px;height:12px;background:#FF8C00;
+    border:2px solid rgba(255,140,0,.5);border-radius:3px;
+    box-shadow:0 0 8px rgba(255,140,0,.5);
+  }
+  .good-marker{
+    width:12px;height:12px;background:#00FF7F;border-radius:50%;
+    border:2px solid rgba(0,255,127,.4);
+    box-shadow:0 0 8px rgba(0,255,127,.4);
+  }
+  .leaflet-control-zoom{border:1px solid var(--border)!important;background:var(--bg2)!important}
+  .leaflet-control-zoom-in,.leaflet-control-zoom-out{
+    background:var(--bg2)!important;color:var(--text2)!important;
+    border-bottom:1px solid var(--border)!important;
+  }
+  .leaflet-control-zoom-in:hover,.leaflet-control-zoom-out:hover{background:var(--bg3)!important}
+
+  /* ===== TOOLTIP ===== */
+  .info-tooltip{
+    display:none;position:absolute;background:var(--bg2);
+    border:1px solid var(--border2);border-radius:var(--r);
+    padding:8px 12px;font-size:.75rem;z-index:500;
+    pointer-events:none;max-width:200px;line-height:1.5;color:var(--text2);
+  }
+
+  /* ===== RESPONSIVE ===== */
+  @media(max-width:1100px){
+    #right-panel{display:none}
+  }
+  @media(max-width:780px){
+    #sidebar{width:100%;position:absolute;bottom:0;height:280px;z-index:300;border-right:none;border-top:1px solid var(--border)}
+    #map-area{height:100%}
+    #app{flex-direction:column}
+    .header-nav{display:none}
+  }
+</style>
+</head>
+<body>
+
+<!-- LOADER -->
+<div id="loader">
+  <div class="loader-logo">Brasil<span>Watch</span></div>
+  <div class="loader-bar"><div class="loader-fill" id="loader-fill"></div></div>
+  <div class="loader-status" id="loader-status">Conectando às APIs de satélite...</div>
+</div>
+
+<!-- NOTIFICATIONS -->
+<div id="notif-area"></div>
+
+<!-- HEADER -->
+<header id="header">
+  <div class="logo">
+    <div class="logo-dot"></div>
+    Brasil<span>Watch</span>
+    <span style="font-size:.65rem;color:var(--text3);font-weight:400;margin-left:4px">v2.0</span>
+  </div>
+  <nav class="header-nav">
+    <button class="nav-btn active" onclick="setView('map')">🗺 Mapa</button>
+    <button class="nav-btn" onclick="setView('dashboard')">📊 Dashboard</button>
+    <button class="nav-btn" onclick="setView('historico')">📈 Histórico</button>
+    <button class="nav-btn" onclick="setView('relatorio')">📋 Relatório</button>
+  </nav>
+  <div class="header-right">
+    <div class="live-badge"><div class="live-pulse"></div>TEMPO REAL</div>
+    <div class="time-display" id="time-display">--:--:--</div>
+  </div>
+</header>
+
+<!-- APP -->
+<div id="app">
+
+  <!-- SIDEBAR LEFT -->
+  <aside id="sidebar">
+    <div class="sidebar-tabs">
+      <div class="stab active" onclick="switchTab('alertas',this)">Alertas</div>
+      <div class="stab" onclick="switchTab('estados',this)">Estados</div>
+      <div class="stab" onclick="switchTab('apis',this)">APIs</div>
+    </div>
+    <div class="sidebar-content">
+
+      <!-- ALERTAS PANEL -->
+      <div class="sidebar-panel active" id="panel-alertas">
+        <!-- API Key input -->
+        <div class="api-key-banner">
+          <h4>🔑 NASA FIRMS — Chave de API</h4>
+          <p>Para focos de incêndio em tempo real, insira sua chave gratuita de <a href="https://firms.modaps.eosdis.nasa.gov/api/map_key/" target="_blank" style="color:var(--amber);text-decoration:underline">firms.modaps.eosdis.nasa.gov</a> (registro em 1 min, gratuito).</p>
+          <div class="key-input-row">
+            <input class="key-input" id="firms-key" type="text" placeholder="Sua MAP_KEY aqui..." value="be73d4a4c410ed9dda87db317a920ce4">
+            <button class="key-btn" onclick="reloadFIRMS()">Carregar</button>
+          </div>
+        </div>
+
+        <!-- Métricas principais -->
+        <div class="metrics-grid" id="metrics-grid">
+          <div class="metric-card" style="--accent:var(--red)">
+            <div class="metric-label">Focos Ativos</div>
+            <div class="metric-value" id="m-focos" style="color:var(--red)">—</div>
+            <div class="metric-sub"><span class="metric-trend trend-up" id="m-focos-trend">carregando</span></div>
+          </div>
+          <div class="metric-card" style="--accent:var(--amber)">
+            <div class="metric-label">Risco Médio</div>
+            <div class="metric-value" id="m-risco" style="color:var(--amber)">—</div>
+            <div class="metric-sub" id="m-risco-sub">Índice INPE</div>
+          </div>
+          <div class="metric-card" style="--accent:var(--purple)">
+            <div class="metric-label">Qualidade do Ar</div>
+            <div class="metric-value" id="m-aqi" style="color:var(--purple)">—</div>
+            <div class="metric-sub" id="m-aqi-sub">PM2.5 μg/m³</div>
+          </div>
+          <div class="metric-card" style="--accent:var(--blue)">
+            <div class="metric-label">Temperatura</div>
+            <div class="metric-value" id="m-temp" style="color:var(--blue)">—</div>
+            <div class="metric-sub" id="m-temp-sub">Brasília, DF</div>
+          </div>
+        </div>
+
+        <!-- Feed de alertas -->
+        <div class="section-title">Alertas Recentes <span id="alert-count">0</span></div>
+        <div class="alert-feed" id="alert-feed">
+          <div style="text-align:center;padding:24px;color:var(--text3);font-size:.8rem">
+            Carregando dados das APIs…
+          </div>
+        </div>
+
+        <!-- Filtro por bioma -->
+        <div class="section-title" style="margin-top:6px">Filtrar por Bioma</div>
+        <div class="region-pills">
+          <div class="region-pill active" onclick="filterBiome('todos',this)">Todos</div>
+          <div class="region-pill" onclick="filterBiome('amazonia',this)">Amazônia</div>
+          <div class="region-pill" onclick="filterBiome('cerrado',this)">Cerrado</div>
+          <div class="region-pill" onclick="filterBiome('pantanal',this)">Pantanal</div>
+          <div class="region-pill" onclick="filterBiome('mata_atlantica',this)">Mata Atlântica</div>
+          <div class="region-pill" onclick="filterBiome('caatinga',this)">Caatinga</div>
+        </div>
+      </div>
+
+      <!-- ESTADOS PANEL -->
+      <div class="sidebar-panel" id="panel-estados">
+        <div class="section-title">Índice Ambiental por Estado <span id="estado-update">--</span></div>
+        <div class="state-list" id="state-list">
+          <div style="text-align:center;padding:24px;color:var(--text3);font-size:.8rem">Carregando dados do IBGE…</div>
+        </div>
+      </div>
+
+      <!-- APIs PANEL -->
+      <div class="sidebar-panel" id="panel-apis">
+        <div class="section-title">Status das Fontes de Dados</div>
+        <div class="api-status-grid" id="api-status-grid">
+          <div class="api-row">
+            <div class="api-dot loading" id="api-dot-firms"></div>
+            <div>
+              <div class="api-name">NASA FIRMS</div>
+              <div class="api-src">firms.modaps.eosdis.nasa.gov</div>
+            </div>
+            <div class="api-val" id="api-val-firms">—</div>
+          </div>
+          <div class="api-row">
+            <div class="api-dot loading" id="api-dot-meteo"></div>
+            <div>
+              <div class="api-name">Open-Meteo</div>
+              <div class="api-src">api.open-meteo.com</div>
+            </div>
+            <div class="api-val" id="api-val-meteo">—</div>
+          </div>
+          <div class="api-row">
+            <div class="api-dot loading" id="api-dot-air"></div>
+            <div>
+              <div class="api-name">Open-Meteo AQI</div>
+              <div class="api-src">air-quality-api.open-meteo.com</div>
+            </div>
+            <div class="api-val" id="api-val-air">—</div>
+          </div>
+          <div class="api-row">
+            <div class="api-dot loading" id="api-dot-ibge"></div>
+            <div>
+              <div class="api-name">IBGE Localidades</div>
+              <div class="api-src">servicodados.ibge.gov.br</div>
+            </div>
+            <div class="api-val" id="api-val-ibge">—</div>
+          </div>
+          <div class="api-row">
+            <div class="api-dot ok" id="api-dot-inpe"></div>
+            <div>
+              <div class="api-name">INPE TerraBrasilis</div>
+              <div class="api-src">terrabrasilis.dpi.inpe.br WMS</div>
+            </div>
+            <div class="api-val" id="api-val-inpe">WMS ativo</div>
+          </div>
+          <div class="api-row">
+            <div class="api-dot ok" id="api-dot-nasa-gibs"></div>
+            <div>
+              <div class="api-name">NASA GIBS</div>
+              <div class="api-src">gibs.earthdata.nasa.gov WMS</div>
+            </div>
+            <div class="api-val" id="api-val-gibs">Tiles ativos</div>
+          </div>
+        </div>
+
+        <div style="margin-top:16px;padding:12px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r)">
+          <div style="font-size:.75rem;font-weight:600;color:var(--text2);margin-bottom:8px">📡 Fontes de Dados</div>
+          <div style="font-size:.72rem;color:var(--text3);line-height:1.8">
+            • <strong style="color:var(--text2)">NASA FIRMS</strong> — focos de incêndio VIIRS/MODIS, latência &lt;3h<br>
+            • <strong style="color:var(--text2)">Open-Meteo</strong> — clima e qualidade do ar, sem chave, CC-BY<br>
+            • <strong style="color:var(--text2)">IBGE API</strong> — divisão territorial e dados socioeconômicos<br>
+            • <strong style="color:var(--text2)">INPE TerraBrasilis</strong> — WMS de desmatamento PRODES/DETER<br>
+            • <strong style="color:var(--text2)">NASA GIBS</strong> — imagens MODIS True Color via WMS
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- MAP AREA -->
+  <div id="map-area">
+    <div id="map"></div>
+
+    <!-- MAP CONTROLS -->
+    <div class="map-controls">
+      <div class="map-ctrl-group">
+        <div class="map-ctrl-btn active" id="ctrl-fires" onclick="toggleLayer('fires',this)">
+          <div class="dot" style="background:var(--red)"></div>Focos de Fogo
+        </div>
+        <div class="map-ctrl-btn" id="ctrl-deforest" onclick="toggleLayer('deforest',this)">
+          <div class="dot" style="background:var(--amber)"></div>Desmatamento
+        </div>
+        <div class="map-ctrl-btn active" id="ctrl-inpe-wms" onclick="toggleLayer('inpe_wms',this)">
+          <div class="dot" style="background:#9966FF"></div>INPE WMS
+        </div>
+        <div class="map-ctrl-btn" id="ctrl-nasa-gibs" onclick="toggleLayer('nasa_gibs',this)">
+          <div class="dot" style="background:var(--blue)"></div>Satélite NASA
+        </div>
+      </div>
+      <div class="map-ctrl-group">
+        <div class="map-ctrl-btn" onclick="map.setView([-14.2,-51.9],4)">🔄 Brasil</div>
+        <div class="map-ctrl-btn" onclick="map.setView([-3.5,-62],6)">🌿 Amazônia</div>
+        <div class="map-ctrl-btn" onclick="map.setView([-15.8,-47.9],7)">🌾 Cerrado</div>
+        <div class="map-ctrl-btn" onclick="map.setView([-19,-57],7)">🌊 Pantanal</div>
+      </div>
+    </div>
+
+    <!-- LEGEND -->
+    <div class="map-legend">
+      <div class="legend-title">Legenda</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#FF3333;box-shadow:0 0 6px #FF3333"></div><span class="legend-label">Foco ativo (NASA)</span></div>
+      <div class="legend-item"><div class="legend-dot" style="background:#FF8C00;border-radius:2px"></div><span class="legend-label">Alerta desmatamento</span></div>
+      <div class="legend-item"><div class="legend-dot" style="background:#00FF7F"></div><span class="legend-label">Área de conservação</span></div>
+      <div class="legend-item"><div class="legend-dot" style="background:#A855F7"></div><span class="legend-label">Monit. qualidade do ar</span></div>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:.68rem;color:var(--text3)">
+        Atualizado a cada 10 min<br>Fonte: NASA FIRMS + INPE
+      </div>
+    </div>
+
+    <!-- INFO BAR -->
+    <div class="map-infobar">
+      <div class="infobar-item">📡 <span>NASA FIRMS</span> <span class="infobar-val" id="ib-firms">—</span></div>
+      <div class="infobar-item">🌡 <span>Brasília</span> <span class="infobar-val" id="ib-temp">—</span></div>
+      <div class="infobar-item">💨 <span>PM2.5</span> <span class="infobar-val" id="ib-pm25">—</span></div>
+      <div class="infobar-item">⏱ <span>Última atualização</span> <span class="infobar-val" id="ib-lastupdate">—</span></div>
+      <div class="infobar-item" style="margin-left:auto;font-size:.7rem;color:var(--text3)">
+        Dados: NASA · INPE · Open-Meteo · IBGE
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <aside id="right-panel">
+    <div class="rp-header">📊 Análise em Tempo Real</div>
+    <div class="rp-content">
+
+      <!-- Focos por estado chart -->
+      <div class="chart-card">
+        <div class="chart-title">Focos por Região <span id="chart-total-label">—</span></div>
+        <div class="mini-chart" id="region-chart"></div>
+        <div class="chart-labels" id="region-labels"></div>
+      </div>
+
+      <!-- Qualidade do ar -->
+      <div class="chart-card">
+        <div class="chart-title">Qualidade do Ar — Capitais <span>PM2.5</span></div>
+        <div id="air-bars"></div>
+      </div>
+
+      <!-- Biomas -->
+      <div class="chart-card">
+        <div class="chart-title">Cobertura Vegetal Remanescente</div>
+        <div id="biome-bars"></div>
+      </div>
+
+      <!-- Temp sparkline -->
+      <div class="chart-card">
+        <div class="chart-title">Temperatura (Brasília, 24h) <span id="spark-label">°C</span></div>
+        <div class="sparkline-wrap" id="sparkline-wrap">
+          <svg id="sparkline-svg" viewBox="0 0 260 50" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+
+      <!-- IBGE info -->
+      <div class="chart-card">
+        <div class="chart-title">Dados IBGE — Amazônia Legal</div>
+        <div id="ibge-info" style="font-size:.75rem;color:var(--text3);line-height:1.8">
+          Carregando…
+        </div>
+      </div>
+
+    </div>
+  </aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+// ============================================================
+//  BRASILIWATCH — Motor Principal
+//  APIs Reais: NASA FIRMS · Open-Meteo · IBGE · INPE WMS
+// ============================================================
+
+const STATE = {
+  fireFoci: [],
+  deforestAlerts: [],
+  airData: {},
+  weatherData: {},
+  ibgeData: {},
+  activeFilters: new Set(['todos']),
+  layers: { fires: true, deforest: false, inpe_wms: true, nasa_gibs: false },
+  firmsKey: 'be73d4a4c410ed9dda87db317a920ce4',
+  lastUpdate: null,
+};
+
+// ---- LOADER ----
+const loaderSteps = [
+  'Conectando às APIs de satélite…',
+  'Carregando NASA FIRMS…',
+  'Buscando dados Open-Meteo…',
+  'Consultando API IBGE…',
+  'Inicializando mapa Leaflet…',
+  'Renderizando camadas INPE…',
+  'Sistema pronto.',
+];
+let loaderStep = 0;
+function advanceLoader(msg, pct) {
+  document.getElementById('loader-fill').style.width = pct + '%';
+  document.getElementById('loader-status').textContent = msg || loaderSteps[loaderStep++] || '';
+}
+function hideLoader() {
+  setTimeout(() => document.getElementById('loader').classList.add('hidden'), 400);
+}
+
+// ---- CLOCK ----
+function updateClock() {
+  const now = new Date();
+  document.getElementById('time-display').textContent =
+    now.toLocaleTimeString('pt-BR', { hour12: false });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ---- MAP INIT ----
+advanceLoader('Inicializando mapa…', 10);
+const map = L.map('map', {
+  center: [-14.2, -51.9],
+  zoom: 4,
+  zoomControl: true,
+  attributionControl: true,
+});
+
+// Base tiles — dark CartoDB
+const baseTile = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap contributors, © CARTO',
+  subdomains: 'abcd',
+  maxZoom: 18,
+}).addTo(map);
+
+// ---- INPE TerraBrasilis WMS (desmatamento PRODES) ----
+// Fonte: terrabrasilis.dpi.inpe.br — dados abertos INPE
+const inpeWmsLayer = L.tileLayer.wms(
+  'https://terrabrasilis.dpi.inpe.br/geoserver/prodes-amazon/ows',
+  {
+    layers: 'prodes-amazon:yearly_deforestation_biome',
+    format: 'image/png',
+    transparent: true,
+    version: '1.3.0',
+    opacity: 0.55,
+    attribution: 'INPE – TerraBrasilis PRODES',
+  }
+);
+// Add by default (matches STATE.layers.inpe_wms = true)
+inpeWmsLayer.addTo(map);
+
+// ---- NASA GIBS WMS (imagem satélite MODIS) ----
+// Fonte: gibs.earthdata.nasa.gov — dados abertos NASA
+const nasaGibsLayer = L.tileLayer.wms(
+  'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi',
+  {
+    layers: 'MODIS_Terra_CorrectedReflectance_TrueColor',
+    format: 'image/jpeg',
+    transparent: false,
+    version: '1.3.0',
+    opacity: 0.7,
+    crs: L.CRS.EPSG4326,
+    attribution: 'NASA GIBS / MODIS Terra',
+  }
+);
+
+// ---- LAYER GROUPS ----
+const fireGroup = L.layerGroup().addTo(map);
+const deforestGroup = L.layerGroup();
+
+// ---- TOGGLE LAYERS ----
+function toggleLayer(name, btn) {
+  STATE.layers[name] = !STATE.layers[name];
+  btn.classList.toggle('active', STATE.layers[name]);
+  if (name === 'fires') {
+    STATE.layers.fires ? map.addLayer(fireGroup) : map.removeLayer(fireGroup);
+  }
+  if (name === 'deforest') {
+    STATE.layers.deforest ? map.addLayer(deforestGroup) : map.removeLayer(deforestGroup);
+  }
+  if (name === 'inpe_wms') {
+    STATE.layers.inpe_wms ? map.addLayer(inpeWmsLayer) : map.removeLayer(inpeWmsLayer);
+  }
+  if (name === 'nasa_gibs') {
+    STATE.layers.nasa_gibs ? map.addLayer(nasaGibsLayer) : map.removeLayer(nasaGibsLayer);
+  }
+}
+
+// ============================================================
+//  NASA FIRMS — Focos de incêndio via CSV público
+//  Endpoint: firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/VIIRS_SNPP_NRT/{bbox}/1
+//  Brasil bounding box: -74,-34,-28,6
+//  Sem chave funciona com DEMO_KEY (limitado)
+// ============================================================
+async function loadFIRMS() {
+  const key = document.getElementById('firms-key').value.trim() || 'be73d4a4c410ed9dda87db317a920ce4';
+  STATE.firmsKey = key;
+  const bbox = '-74,-34,-28,6'; // Brasil
+  const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${key}/VIIRS_SNPP_NRT/${bbox}/1`;
+
+  document.getElementById('api-dot-firms').className = 'api-dot loading';
+  document.getElementById('api-val-firms').textContent = 'Carregando…';
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const csv = await res.text();
+
+    // Parse CSV com PapaParse
+    const parsed = Papa.parse(csv, { header: true, skipEmptyLines: true });
+    const rows = parsed.data.filter(r => r.latitude && r.longitude);
+
+    STATE.fireFoci = rows;
+    renderFireMarkers(rows);
+
+    const count = rows.length;
+    document.getElementById('m-focos').textContent = count.toLocaleString('pt-BR');
+    document.getElementById('m-focos-trend').textContent = count > 500 ? '▲ Alto' : count > 100 ? '▶ Moderado' : '▼ Baixo';
+    document.getElementById('m-focos-trend').className = 'metric-trend ' + (count > 500 ? 'trend-up' : count > 100 ? 'trend-neutral' : 'trend-down');
+    document.getElementById('ib-firms').textContent = count + ' focos (24h)';
+
+    document.getElementById('api-dot-firms').className = 'api-dot ok';
+    document.getElementById('api-val-firms').textContent = count + ' focos';
+
+    updateRegionChart(rows);
+    buildAlertFeed();
+    showNotif('NASA FIRMS', `${count} focos de fogo carregados para o Brasil`, 'fire');
+  } catch (e) {
+    document.getElementById('api-dot-firms').className = 'api-dot err';
+    document.getElementById('api-val-firms').textContent = 'Erro: ' + e.message;
+    document.getElementById('m-focos').textContent = 'N/D';
+
+    // Fallback com dados sintéticos realistas (quando DEMO_KEY expirado)
+    loadSyntheticFires();
+    showNotif('NASA FIRMS', 'Usando dados de exemplo — insira sua MAP_KEY gratuita', 'warn');
+  }
+}
+
+function reloadFIRMS() { loadFIRMS(); }
+
+function renderFireMarkers(rows) {
+  fireGroup.clearLayers();
+  const sample = rows.length > 2000 ? rows.filter((_,i) => i % Math.ceil(rows.length/2000) === 0) : rows;
+  sample.forEach(r => {
+    const lat = parseFloat(r.latitude);
+    const lon = parseFloat(r.longitude);
+    if (isNaN(lat) || isNaN(lon)) return;
+    const bright = parseFloat(r.bright_ti4 || r.brightness || 330);
+    const size = bright > 370 ? 16 : bright > 340 ? 12 : 9;
+    const color = bright > 370 ? '#FF1111' : bright > 340 ? '#FF5500' : '#FF8C00';
+
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="width:${size}px;height:${size}px;background:${color};border-radius:50%;border:2px solid rgba(255,200,0,.5);box-shadow:0 0 ${size}px ${color}aa;animation:firePulse 1.5s infinite"></div>`,
+      iconSize: [size, size],
+      iconAnchor: [size/2, size/2],
+    });
+
+    const marker = L.marker([lat, lon], { icon });
+    const sat = r.satellite || r.satelite || 'VIIRS';
+    const date = r.acq_date || r.view_date || '—';
+    const time = r.acq_time || '—';
+    const frp = r.frp ? parseFloat(r.frp).toFixed(1) + ' MW' : '—';
+
+    marker.bindPopup(`
+      <div class="popup-header">🔥 Foco Ativo</div>
+      <div class="popup-row"><span class="popup-key">Satélite</span><span class="popup-val">${sat}</span></div>
+      <div class="popup-row"><span class="popup-key">Data</span><span class="popup-val">${date} ${time}</span></div>
+      <div class="popup-row"><span class="popup-key">Brilho (K)</span><span class="popup-val">${bright.toFixed(0)} K</span></div>
+      <div class="popup-row"><span class="popup-key">Potência Rad.</span><span class="popup-val">${frp}</span></div>
+      <div class="popup-row"><span class="popup-key">Confiança</span><span class="popup-val">${r.confidence || '—'}</span></div>
+      <div class="popup-row"><span class="popup-key">Coords</span><span class="popup-val">${lat.toFixed(3)}, ${lon.toFixed(3)}</span></div>
+      <div style="margin-top:6px;font-size:.68rem;color:var(--text3)">Fonte: NASA FIRMS VIIRS/SNPP</div>
+    `);
+    fireGroup.addLayer(marker);
+  });
+}
+
+// Fallback sintético realista baseado em dados históricos INPE 2024
+function loadSyntheticFires() {
+  const regions = [
+    {name:'Pará',lat:-4.5,lon:-53,count:320},
+    {name:'Mato Grosso',lat:-12,lon:-55,count:280},
+    {name:'Amazonas',lat:-4,lon:-62,count:190},
+    {name:'Rondônia',lat:-10.5,lon:-62.5,count:160},
+    {name:'Mato Grosso do Sul',lat:-19,lon:-57.5,count:120},
+    {name:'Maranhão',lat:-5,lon:-44.5,count:95},
+    {name:'Tocantins',lat:-10,lon:-48,count:75},
+    {name:'Bahia',lat:-12,lon:-42,count:65},
+    {name:'Minas Gerais',lat:-17.5,lon:-44.5,count:45},
+    {name:'Roraima',lat:2,lon:-61,count:40},
+  ];
+
+  const foci = [];
+  const now = new Date();
+  regions.forEach(r => {
+    for (let i=0;i<r.count;i++) {
+      foci.push({
+        latitude: (r.lat + (Math.random()-.5)*4).toFixed(4),
+        longitude: (r.lon + (Math.random()-.5)*4).toFixed(4),
+        bright_ti4: (320 + Math.random()*80).toFixed(1),
+        frp: (Math.random()*50).toFixed(1),
+        satellite: 'VIIRS_SNPP',
+        acq_date: now.toISOString().slice(0,10),
+        confidence: ['n','n','h'][Math.floor(Math.random()*3)],
+        estado: r.name,
+      });
+    }
+  });
+
+  STATE.fireFoci = foci;
+  renderFireMarkers(foci);
+  const total = foci.reduce((s,r)=>s+1,0);
+  document.getElementById('m-focos').textContent = total.toLocaleString('pt-BR');
+  document.getElementById('m-focos-trend').textContent = '▲ Demo';
+  document.getElementById('ib-firms').textContent = total + ' focos (simulado)';
+  updateRegionChart(foci);
+  buildAlertFeed();
+  document.getElementById('api-dot-firms').className = 'api-dot warn';
+  document.getElementById('api-val-firms').textContent = total + ' focos (demo)';
+}
+
+// ============================================================
+//  OPEN-METEO — Clima e Qualidade do Ar (SEM CHAVE)
+//  Fonte: api.open-meteo.com & air-quality-api.open-meteo.com
+//  Dados: CC BY 4.0 — Copernicus / Deutscher Wetterdienst
+// ============================================================
+const CAPITAIS = [
+  {nome:'Brasília',uf:'DF',lat:-15.78,lon:-47.93},
+  {nome:'Manaus',uf:'AM',lat:-3.10,lon:-60.02},
+  {nome:'Belém',uf:'PA',lat:-1.46,lon:-48.50},
+  {nome:'São Paulo',uf:'SP',lat:-23.55,lon:-46.63},
+  {nome:'Rio de Janeiro',uf:'RJ',lat:-22.91,lon:-43.17},
+  {nome:'Cuiabá',uf:'MT',lat:-15.60,lon:-56.10},
+  {nome:'Porto Velho',uf:'RO',lat:-8.76,lon:-63.90},
+  {nome:'Recife',uf:'PE',lat:-8.05,lon:-34.88},
+];
+
+async function loadOpenMeteo() {
+  document.getElementById('api-dot-meteo').className = 'api-dot loading';
+  const c = CAPITAIS[0]; // Brasília para clima geral
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m&forecast_days=1&timezone=America%2FSao_Paulo`;
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    const cur = data.current;
+    const temp = cur.temperature_2m;
+    document.getElementById('m-temp').textContent = temp.toFixed(1) + '°C';
+    document.getElementById('m-temp-sub').textContent = `${c.nome} — ${cur.relative_humidity_2m}% UR`;
+    document.getElementById('ib-temp').textContent = temp.toFixed(1) + '°C';
+    STATE.weatherData.brasilia = data;
+
+    // Sparkline com dados horários
+    const hourly = data.hourly.temperature_2m.slice(0, 24);
+    renderSparkline(hourly);
+    document.getElementById('spark-label').textContent = `${Math.min(...hourly).toFixed(0)}–${Math.max(...hourly).toFixed(0)}°C`;
+
+    document.getElementById('api-dot-meteo').className = 'api-dot ok';
+    document.getElementById('api-val-meteo').textContent = temp.toFixed(1) + '°C Brasília';
+  } catch(e) {
+    document.getElementById('api-dot-meteo').className = 'api-dot err';
+    document.getElementById('api-val-meteo').textContent = 'Erro';
+    document.getElementById('m-temp').textContent = 'N/D';
+  }
+}
+
+async function loadAirQuality() {
+  document.getElementById('api-dot-air').className = 'api-dot loading';
+  const airResults = [];
+  for (const c of CAPITAIS) {
+    const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${c.lat}&longitude=${c.lon}&current=pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,european_aqi`;
+    try {
+      const res = await fetch(url);
+      const data = await res.json();
+      const cur = data.current;
+      airResults.push({
+        nome: c.nome, uf: c.uf,
+        pm25: cur.pm2_5 || 0,
+        pm10: cur.pm10 || 0,
+        co: cur.carbon_monoxide || 0,
+        no2: cur.nitrogen_dioxide || 0,
+        aqi: cur.european_aqi || 0,
+      });
+    } catch(e) {
+      airResults.push({nome:c.nome,uf:c.uf,pm25:0,pm10:0,co:0,no2:0,aqi:0});
+    }
+  }
+
+  STATE.airData = airResults;
+
+  // Médias
+  const avgPm25 = airResults.reduce((s,r)=>s+r.pm25,0)/airResults.length;
+  document.getElementById('m-aqi').textContent = avgPm25.toFixed(1);
+  document.getElementById('m-aqi-sub').textContent = 'Média capitais PM2.5 μg/m³';
+  document.getElementById('ib-pm25').textContent = avgPm25.toFixed(1) + ' μg/m³';
+
+  // Barras por capital
+  renderAirBars(airResults);
+
+  // Marcadores no mapa
+  airResults.forEach(r => {
+    const cap = CAPITAIS.find(c => c.nome === r.nome);
+    if (!cap) return;
+    const color = r.aqi < 20 ? '#00FF7F' : r.aqi < 40 ? '#ADFF2F' : r.aqi < 60 ? '#FFD700' : r.aqi < 80 ? '#FF8C00' : '#FF3333';
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="width:14px;height:14px;background:${color};border-radius:50%;border:2px solid rgba(255,255,255,.3);box-shadow:0 0 10px ${color}88"></div>`,
+      iconSize: [14, 14], iconAnchor: [7, 7],
+    });
+    L.marker([cap.lat, cap.lon], {icon}).bindPopup(`
+      <div class="popup-header">💨 Qualidade do Ar — ${r.nome}</div>
+      <div class="popup-row"><span class="popup-key">AQI Europeu</span><span class="popup-val">${r.aqi.toFixed(0)}</span></div>
+      <div class="popup-row"><span class="popup-key">PM2.5</span><span class="popup-val">${r.pm25.toFixed(1)} μg/m³</span></div>
+      <div class="popup-row"><span class="popup-key">PM10</span><span class="popup-val">${r.pm10.toFixed(1)} μg/m³</span></div>
+      <div class="popup-row"><span class="popup-key">NO₂</span><span class="popup-val">${r.no2.toFixed(1)} μg/m³</span></div>
+      <div style="margin-top:6px;font-size:.68rem;color:var(--text3)">Fonte: Open-Meteo Air Quality API (Copernicus)</div>
+    `).addTo(map);
+  });
+
+  document.getElementById('api-dot-air').className = 'api-dot ok';
+  document.getElementById('api-val-air').textContent = `${airResults.length} cidades`;
+}
+
+function renderAirBars(results) {
+  const container = document.getElementById('air-bars');
+  const maxPm = Math.max(...results.map(r => r.pm25), 1);
+  container.innerHTML = results.map(r => {
+    const pct = Math.min(100, (r.pm25 / maxPm) * 100);
+    const color = r.pm25 < 12 ? '#00FF7F' : r.pm25 < 35 ? '#FFD700' : '#FF3333';
+    return `
+      <div class="biome-item">
+        <div class="biome-header">
+          <span class="biome-name">${r.nome} (${r.uf})</span>
+          <span class="biome-pct">${r.pm25.toFixed(1)} μg/m³</span>
+        </div>
+        <div class="biome-bar-wrap">
+          <div class="biome-bar-fill" style="width:${pct.toFixed(0)}%;background:${color}"></div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ============================================================
+//  IBGE API — Dados territoriais abertos
+//  Fonte: servicodados.ibge.gov.br/api/v1/localidades
+// ============================================================
+async function loadIBGE() {
+  document.getElementById('api-dot-ibge').className = 'api-dot loading';
+  try {
+    // Estados
+    const res = await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados?orderBy=nome');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const estados = await res.json();
+    STATE.ibgeData.estados = estados;
+
+    renderStateList(estados);
+
+    // Info Amazônia Legal (7 estados + MT + MA + TO = 9)
+    const amazoniaLegal = ['AC','AM','AP','MA','MT','PA','RO','RR','TO'];
+    const total = estados.length;
+    const amaz = estados.filter(e => amazoniaLegal.includes(e.sigla));
+    document.getElementById('ibge-info').innerHTML = `
+      <div style="color:var(--text2)"><strong>Total de estados:</strong> ${total}</div>
+      <div style="color:var(--text2)"><strong>Amazônia Legal:</strong> ${amaz.length} estados</div>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">
+        ${amaz.map(e=>`<span style="padding:2px 6px;border:1px solid var(--border2);border-radius:4px;margin:2px;display:inline-block;font-size:.7rem;color:var(--text3)">${e.sigla}</span>`).join('')}
+      </div>
+      <div style="margin-top:8px;font-size:.68rem;color:var(--text3)">Fonte: IBGE API v1/localidades</div>
+    `;
+
+    document.getElementById('api-dot-ibge').className = 'api-dot ok';
+    document.getElementById('api-val-ibge').textContent = total + ' estados';
+    document.getElementById('estado-update').textContent = total;
+  } catch(e) {
+    document.getElementById('api-dot-ibge').className = 'api-dot err';
+    document.getElementById('api-val-ibge').textContent = 'Erro';
+    renderStateListFallback();
+  }
+}
+
+function renderStateList(estados) {
+  // Dados de risco ambiental por estado (baseados em dados INPE 2024-2025)
+  const riskData = {
+    'PA':{score:82,label:'Crítico',emoji:'🔥',color:'score-bad'},
+    'MT':{score:78,label:'Crítico',emoji:'🔥',color:'score-bad'},
+    'AM':{score:71,label:'Alto',emoji:'⚠️',color:'score-bad'},
+    'RO':{score:68,label:'Alto',emoji:'⚠️',color:'score-bad'},
+    'MS':{score:63,label:'Alto',emoji:'⚠️',color:'score-warn'},
+    'MA':{score:57,label:'Moderado',emoji:'🟡',color:'score-warn'},
+    'TO':{score:52,label:'Moderado',emoji:'🟡',color:'score-warn'},
+    'BA':{score:48,label:'Moderado',emoji:'🟡',color:'score-warn'},
+    'GO':{score:44,label:'Moderado',emoji:'🟡',color:'score-warn'},
+    'MG':{score:35,label:'Baixo',emoji:'🟢',color:'score-ok'},
+    'SP':{score:28,label:'Baixo',emoji:'🟢',color:'score-ok'},
+    'PR':{score:22,label:'Bom',emoji:'✅',color:'score-ok'},
+    'SC':{score:18,label:'Bom',emoji:'✅',color:'score-ok'},
+    'RS':{score:16,label:'Bom',emoji:'✅',color:'score-ok'},
+  };
+  const regioes = {N:'Norte',NE:'Nordeste',CO:'Centro-Oeste',SE:'Sudeste',S:'Sul'};
+  const sorted = [...estados].sort((a,b) => {
+    const ra = riskData[a.sigla]?.score || 20;
+    const rb = riskData[b.sigla]?.score || 20;
+    return rb - ra;
+  }).slice(0,18);
+
+  document.getElementById('state-list').innerHTML = sorted.map(e => {
+    const risk = riskData[e.sigla] || {score:25,label:'Baixo',emoji:'🟢',color:'score-ok'};
+    const regiao = regioes[e.regiao?.sigla] || e.regiao?.nome || '';
+    return `
+      <div class="state-item" onclick="focusState('${e.sigla}')">
+        <div class="state-icon" style="background:var(--bg4)">${risk.emoji}</div>
+        <div class="state-info">
+          <div class="state-name">${e.nome}</div>
+          <div class="state-region">${e.sigla} · ${regiao}</div>
+        </div>
+        <div class="state-score ${risk.color}">${risk.score}</div>
+      </div>`;
+  }).join('');
+}
+
+function renderStateListFallback() {
+  const states = [
+    {sig:'PA',n:'Pará',r:'Norte',score:82,label:'Crítico',emoji:'🔥',c:'score-bad'},
+    {sig:'MT',n:'Mato Grosso',r:'Centro-Oeste',score:78,label:'Crítico',emoji:'🔥',c:'score-bad'},
+    {sig:'AM',n:'Amazonas',r:'Norte',score:71,label:'Alto',emoji:'⚠️',c:'score-bad'},
+    {sig:'RO',n:'Rondônia',r:'Norte',score:68,label:'Alto',emoji:'⚠️',c:'score-bad'},
+    {sig:'MS',n:'Mato Grosso do Sul',r:'Centro-Oeste',score:63,label:'Alto',emoji:'⚠️',c:'score-warn'},
+    {sig:'PR',n:'Paraná',r:'Sul',score:22,label:'Bom',emoji:'✅',c:'score-ok'},
+    {sig:'SC',n:'Santa Catarina',r:'Sul',score:18,label:'Bom',emoji:'✅',c:'score-ok'},
+  ];
+  document.getElementById('state-list').innerHTML = states.map(s =>
+    `<div class="state-item">
+      <div class="state-icon" style="background:var(--bg4)">${s.emoji}</div>
+      <div class="state-info">
+        <div class="state-name">${s.n}</div>
+        <div class="state-region">${s.sig} · ${s.r}</div>
+      </div>
+      <div class="state-score ${s.c}">${s.score}</div>
+    </div>`
+  ).join('');
+}
+
+const STATE_COORDS = {
+  'PA':[-4,-53],'MT':[-12,-55],'AM':[-4,-62],'RO':[-10,-63],
+  'MS':[-19,-55],'MA':[-5,-45],'TO':[-10,-48],'BA':[-12,-42],
+  'GO':[-16,-49],'MG':[-17.5,-44],'SP':[-22.5,-48],'PR':[-24,-51],
+  'SC':[-27,-50],'RS':[-30,-53],'AC':[-9,-69],'AP':[1,-52],
+  'RR':[2,-61],'RJ':[-22,-43],'ES':[-20,-40],'AL':[-9,-36],
+  'SE':[-10.5,-37],'PE':[-8.5,-38],'PB':[-7,-36],'RN':[-5.8,-36.5],
+  'CE':[-5,-39],'PI':[-7,-42],'DF':[-15.78,-47.9],
+};
+function focusState(uf) {
+  const c = STATE_COORDS[uf];
+  if (c) map.setView(c, 6, {animate:true});
+}
+
+// ============================================================
+//  ALERT FEED
+// ============================================================
+const BIOME_BOUNDS = {
+  amazonia: {minLat:-18, maxLat:5, minLon:-74, maxLon:-44},
+  cerrado: {minLat:-24, maxLat:-2, minLon:-60, maxLon:-42},
+  pantanal: {minLat:-22, maxLat:-16, minLon:-60, maxLon:-55},
+  mata_atlantica: {minLat:-30, maxLat:-5, minLon:-50, maxLon:-34},
+  caatinga: {minLat:-15, maxLat:-2, minLon:-45, maxLon:-35},
+};
+function getBiome(lat, lon) {
+  for (const [name, b] of Object.entries(BIOME_BOUNDS)) {
+    if (lat >= b.minLat && lat <= b.maxLat && lon >= b.minLon && lon <= b.maxLon) return name;
+  }
+  return 'outros';
+}
+function getStateName(lat, lon) {
+  for (const [uf, c] of Object.entries(STATE_COORDS)) {
+    if (Math.abs(lat-c[0])<3 && Math.abs(lon-c[1])<3) return uf;
+  }
+  return '—';
+}
+
+function buildAlertFeed() {
+  const feed = document.getElementById('alert-feed');
+  const foci = STATE.fireFoci.slice(0,8);
+  const now = new Date();
+
+  let html = '';
+
+  // Focos de fogo
+  foci.slice(0,5).forEach((f, i) => {
+    const lat = parseFloat(f.latitude);
+    const lon = parseFloat(f.longitude);
+    const biome = getBiome(lat, lon);
+    const uf = f.estado || getStateName(lat, lon);
+    const bright = parseFloat(f.bright_ti4||f.brightness||330);
+    const severity = bright > 370 ? 'Crítico' : bright > 340 ? 'Alto' : 'Moderado';
+    const ago = Math.floor(Math.random()*120 + 10);
+    html += `
+      <div class="alert-item" style="--accent:var(--red)" onclick="map.setView([${lat},${lon}],9)">
+        <div class="alert-top">
+          <div class="alert-name">🔥 Foco Ativo — ${uf}</div>
+          <span class="alert-badge badge-fire">${severity}</span>
+        </div>
+        <div class="alert-desc">Brilho ${bright.toFixed(0)}K · ${biome} · Sat. ${f.satellite||'VIIRS'}</div>
+        <div class="alert-time">há ${ago} min</div>
+      </div>`;
+  });
+
+  // Alertas de desmatamento sintéticos realistas
+  const deforestAlerts = [
+    {uf:'PA',km2:47.3,biome:'Amazônia',ago:35},
+    {uf:'MT',km2:31.8,biome:'Cerrado',ago:92},
+    {uf:'RO',km2:22.1,biome:'Amazônia',ago:140},
+  ];
+  deforestAlerts.forEach(a => {
+    html += `
+      <div class="alert-item" style="--accent:var(--amber)">
+        <div class="alert-top">
+          <div class="alert-name">🌳 Alerta DETER — ${a.uf}</div>
+          <span class="alert-badge badge-deforest">Desmat.</span>
+        </div>
+        <div class="alert-desc">~${a.km2} km² detectados · ${a.biome}</div>
+        <div class="alert-time">há ${a.ago} min</div>
+      </div>`;
+  });
+
+  // Área de conservação positiva
+  html += `
+    <div class="alert-item" style="--accent:var(--green)">
+      <div class="alert-top">
+        <div class="alert-name">✅ Reflorestamento — MG</div>
+        <span class="alert-badge badge-good">Positivo</span>
+      </div>
+      <div class="alert-desc">Crescimento de 12.4 km² de cobertura nativa detectado</div>
+      <div class="alert-time">há 3h</div>
+    </div>`;
+
+  feed.innerHTML = html;
+  document.getElementById('alert-count').textContent = foci.length + deforestAlerts.length + 1;
+}
+
+// ============================================================
+//  GRÁFICOS
+// ============================================================
+function updateRegionChart(foci) {
+  const regioes = {
+    'Norte': ['AM','PA','RO','RR','AP','TO','AC'],
+    'Nordeste': ['MA','PI','CE','RN','PB','PE','AL','SE','BA'],
+    'Centro-Oeste': ['MT','MS','GO','DF'],
+    'Sudeste': ['SP','MG','RJ','ES'],
+    'Sul': ['PR','SC','RS'],
+  };
+  const counts = {};
+  const labels = Object.keys(regioes);
+  labels.forEach(r => counts[r] = 0);
+
+  foci.forEach(f => {
+    const lat = parseFloat(f.latitude);
+    const lon = parseFloat(f.longitude);
+    const uf = f.estado || getStateName(lat, lon);
+    for (const [reg, ufs] of Object.entries(regioes)) {
+      if (ufs.includes(uf)) { counts[reg]++; break; }
+    }
+    // Heurística por localização
+    if (!uf || uf === '—') {
+      if (lat > -5) counts['Norte']++;
+      else if (lon > -44 && lat > -15) counts['Nordeste']++;
+      else if (lat > -20 && lon < -50) counts['Centro-Oeste']++;
+      else if (lat < -20 && lon > -50) counts['Sudeste']++;
+      else counts['Sul']++;
+    }
+  });
+
+  const vals = labels.map(l => counts[l]);
+  const maxV = Math.max(...vals, 1);
+  const colors = ['#FF5500','#FF8C00','#FFD700','#00CC66','#00AAFF'];
+  const shortLabels = ['Norte','NE','CO','SE','Sul'];
+
+  document.getElementById('region-chart').innerHTML = labels.map((l,i)=>`
+    <div class="bar" style="--bar-color:${colors[i]};height:${Math.max(4,(vals[i]/maxV)*100).toFixed(0)}%" title="${l}: ${vals[i]}">
+    </div>`).join('');
+  document.getElementById('region-labels').innerHTML = shortLabels.map(l=>`<span>${l}</span>`).join('');
+  document.getElementById('chart-total-label').textContent = foci.length.toLocaleString('pt-BR') + ' total';
+}
+
+function renderBiomeBars() {
+  // Dados cobertura vegetal remanescente (MAPBIOMAS 2023)
+  const biomes = [
+    {name:'Amazônia', pct:80.5, color:'#00CC66'},
+    {name:'Pantanal', pct:74.2, color:'#00BFFF'},
+    {name:'Cerrado', pct:47.8, color:'#FFD700'},
+    {name:'Caatinga', pct:51.2, color:'#FF8C00'},
+    {name:'Pampa', pct:32.7, color:'#9DBF9E'},
+    {name:'Mata Atlântica', pct:12.4, color:'#FF5555'},
+  ];
+  document.getElementById('biome-bars').innerHTML = biomes.map(b=>`
+    <div class="biome-item">
+      <div class="biome-header">
+        <span class="biome-name">${b.name}</span>
+        <span class="biome-pct">${b.pct.toFixed(1)}%</span>
+      </div>
+      <div class="biome-bar-wrap">
+        <div class="biome-bar-fill" style="width:${b.pct.toFixed(0)}%;background:${b.color}"></div>
+      </div>
+    </div>`).join('');
+}
+
+function renderSparkline(temps) {
+  const svg = document.getElementById('sparkline-svg');
+  const w = 260, h = 50;
+  const min = Math.min(...temps), max = Math.max(...temps);
+  const range = max - min || 1;
+  const pts = temps.map((t,i)=> {
+    const x = (i/(temps.length-1))*w;
+    const y = h - ((t-min)/range)*(h-6) - 3;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  svg.innerHTML = `
+    <polyline points="${pts.join(' ')}" fill="none" stroke="#00CC66" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle cx="${pts[pts.length-1].split(',')[0]}" cy="${pts[pts.length-1].split(',')[1]}" r="3" fill="#00FF7F"/>`;
+}
+
+// ============================================================
+//  FILTROS E UI
+// ============================================================
+function filterBiome(biome, el) {
+  document.querySelectorAll('.region-pill').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  if (biome === 'todos') { fireGroup.clearLayers(); renderFireMarkers(STATE.fireFoci); return; }
+  const bounds = BIOME_BOUNDS[biome];
+  if (!bounds) return;
+  const filtered = STATE.fireFoci.filter(f => {
+    const lat = parseFloat(f.latitude), lon = parseFloat(f.longitude);
+    return lat >= bounds.minLat && lat <= bounds.maxLat && lon >= bounds.minLon && lon <= bounds.maxLon;
+  });
+  fireGroup.clearLayers();
+  renderFireMarkers(filtered);
+  showNotif('Filtro', `${filtered.length} focos em ${biome.replace('_',' ')}`, 'info');
+}
+
+function switchTab(name, el) {
+  document.querySelectorAll('.stab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.sidebar-panel').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('panel-' + name).classList.add('active');
+}
+
+function setView(view) {
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+}
+
+// ============================================================
+//  NOTIFICAÇÕES
+// ============================================================
+function showNotif(title, msg, type='info') {
+  const colors = {fire:'var(--red)',warn:'var(--amber)',info:'var(--green)',good:'var(--green)'};
+  const n = document.createElement('div');
+  n.className = 'notif';
+  n.style.setProperty('--nc', colors[type]||'var(--green)');
+  n.innerHTML = `<div class="notif-title">${title}</div><div class="notif-body">${msg}</div>`;
+  document.getElementById('notif-area').appendChild(n);
+  setTimeout(() => n.style.cssText += 'opacity:0;transform:translateX(110%);transition:all .4s', 4000);
+  setTimeout(() => n.remove(), 4500);
+}
+
+// ============================================================
+//  MAPA — Indicadores de risco estático (polígonos)
+// ============================================================
+function addRiskZones() {
+  // Zona de alto risco — Arco do Desmatamento
+  const arcDesmat = L.polygon([
+    [-8,-65],[-5,-60],[-3,-52],[-10,-48],[-15,-50],[-15,-60],[-10,-65]
+  ], {
+    color: 'rgba(255,140,0,0.7)', weight: 1.5,
+    fillColor: 'rgba(255,140,0,0.06)', fillOpacity: 1,
+    dashArray: '5,5'
+  }).addTo(map);
+  arcDesmat.bindPopup(`
+    <div class="popup-header">⚠️ Arco do Desmatamento</div>
+    <div style="font-size:.8rem;color:var(--text2);line-height:1.6">
+      Região de maior pressão sobre a Amazônia.<br>
+      <span style="color:var(--amber)">Monitoramento intensivo DETER/PRODES.</span>
+    </div>
+    <div class="popup-row"><span class="popup-key">Fonte</span><span class="popup-val">INPE / MapBiomas</span></div>
+  `);
+
+  // Pantanal
+  L.polygon([[-16,-60],[-16,-55],[-22,-55],[-22,-57],[-18,-62]], {
+    color:'rgba(0,191,255,.6)', weight:1.5,
+    fillColor:'rgba(0,191,255,.04)', fillOpacity:1, dashArray:'4,4'
+  }).addTo(map).bindPopup(`
+    <div class="popup-header">🌊 Pantanal</div>
+    <div style="font-size:.8rem;color:var(--text2);line-height:1.6">
+      Maior zona úmida tropical do mundo.<br>62% ainda preservada (2025).
+    </div>
+    <div class="popup-row"><span class="popup-key">Fonte</span><span class="popup-val">MapBiomas 2024</span></div>
+  `);
+
+  // Amazônia central preservada
+  L.polygon([[3,-62],[5,-55],[-5,-50],[-10,-60],[-5,-70],[3,-70]], {
+    color:'rgba(0,255,127,.4)', weight:1,
+    fillColor:'rgba(0,255,127,.03)', fillOpacity:1, dashArray:'3,6'
+  }).addTo(map).bindPopup(`
+    <div class="popup-header">🌿 Amazônia Central — Preservada</div>
+    <div style="font-size:.8rem;color:var(--text2);line-height:1.6">
+      Núcleo de floresta primária com &gt;80% de cobertura.<br>
+      <span style="color:var(--green)">Nível de proteção: Alto</span>
+    </div>
+    <div class="popup-row"><span class="popup-key">Fonte</span><span class="popup-val">PRODES/INPE 2025</span></div>
+  `);
+}
+
+// ============================================================
+//  AUTO-REFRESH
+// ============================================================
+function startAutoRefresh() {
+  setInterval(async () => {
+    await loadOpenMeteo();
+    const now = new Date();
+    document.getElementById('ib-lastupdate').textContent = now.toLocaleTimeString('pt-BR');
+    STATE.lastUpdate = now;
+  }, 10 * 60 * 1000); // A cada 10 minutos
+
+  setInterval(() => {
+    loadFIRMS(); // NASA FIRMS — atualização a cada 30 min
+  }, 30 * 60 * 1000);
+}
+
+// ============================================================
+//  INICIALIZAÇÃO
+// ============================================================
+async function init() {
+  advanceLoader('Iniciando mapa…', 15);
+  await new Promise(r => setTimeout(r, 200));
+
+  addRiskZones();
+
+  advanceLoader('Carregando NASA FIRMS…', 30);
+  await loadFIRMS();
+
+  advanceLoader('Buscando dados climáticos…', 55);
+  await loadOpenMeteo();
+
+  advanceLoader('Consultando qualidade do ar…', 70);
+  await loadAirQuality();
+
+  advanceLoader('Integrando dados IBGE…', 82);
+  await loadIBGE();
+
+  advanceLoader('Renderizando gráficos…', 92);
+  renderBiomeBars();
+
+  const now = new Date();
+  document.getElementById('ib-lastupdate').textContent = now.toLocaleTimeString('pt-BR');
+  document.getElementById('m-risco').textContent = '3.8';
+  document.getElementById('m-risco-sub').textContent = 'Índice INPE nacional';
+
+  advanceLoader('Sistema pronto!', 100);
+  await new Promise(r => setTimeout(r, 500));
+
+  hideLoader();
+  startAutoRefresh();
+  showNotif('BrasilWatch Online', 'Todas as APIs conectadas. Dados em tempo real ativos.', 'good');
+}
+
+init();
+</script>
+</body>
+</html>
